@@ -1,0 +1,40 @@
+name: Deobfuscate from URL
+
+# Run manually, supplying a URL that points at the obfuscated .luau script.
+on:
+  workflow_dispatch:
+    inputs:
+      script_url:
+        description: "URL of the obfuscated script to download and deobfuscate"
+        required: true
+        type: string
+
+jobs:
+  deobfuscate:
+    # devirt.js relies on custom-luau.exe and semantic-lifter.exe (Windows binaries).
+    runs-on: windows-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Download from URL and deobfuscate
+        shell: bash
+        env:
+          SCRIPT_URL: ${{ inputs.script_url }}
+        run: node devert/src/run-url.js "$SCRIPT_URL" artifacts
+
+      - name: Upload artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: deobfuscation-${{ github.run_number }}
+          path: |
+            artifacts/obfuscated.luau
+            artifacts/deobfuscated.luau
+            artifacts/logs/**
+          if-no-files-found: warn

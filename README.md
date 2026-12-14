@@ -5,5 +5,22 @@ supports luau, roblox and universal runtime mode
 
 usage: node src/devirt.js <obfuscated.luau> <out.luau>
 
+## GitHub Actions workflow (URL input)
+
+Use the **Deobfuscate from URL** workflow (`workflow_dispatch`). Supply `script_url`
+pointing at the obfuscated `.luau` file. The workflow downloads it, deobfuscates it
+on a Windows runner (required by the bundled `.exe` tools), and uploads an artifact
+containing:
+
+- `obfuscated.luau` — the original downloaded (still obfuscated) script
+- `deobfuscated.luau` — the deobfuscated output
+- `logs/*.log` — all devirt logs (uploaded even if the run fails)
+
+The same behavior can be triggered locally with the URL wrapper:
+
+```
+node devert/src/run-url.js <url> <artifact-dir>
+```
+
 credits: <br>,
 custom-luau-cli : really good cli <br> [semantic-lifter](https://github.com/luawl/semantic-lifter) : really good lifter
