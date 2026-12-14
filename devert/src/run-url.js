@@ -79,6 +79,30 @@ function collectLogs() {
   return count;
 }
 
+// devirt's progress is inferred from the working files it leaves behind.
+function stageState() {
+  if (!fs.existsSync(work)) return "";
+  let d = "";
+  for (const e of fs.readdirSync(work, { withFileTypes: true })) {
+    if (e.isDirectory()) { d = path.join(work, e.name); break; }
+  }
+  if (!d) return "stage=init";
+  const checks = [
+    ["emitted.luau", "emit/names"],
+    ["ir.json", "frontend"],
+    ["handoff.json", "lift"],
+    ["dump.json", "capture-done"],
+    ["rec/cap/dump.jsonl", "capture"],
+    ["rec/harness.luau", "capture-starting"],
+    ["rec/patched.luau", "inst-done"],
+    ["rec/in.ast", "ast-done"],
+  ];
+  for (const [rel, label] of checks) {
+    if (fs.existsSync(path.join(d, rel))) return `stage=${label}`;
+  }
+  return "stage=init";
+}
+
 // The capture step writes to status.json / dump.jsonl, not to *.log, so rec.log
 // can look frozen for the whole capture. Surface those files in the heartbeat.
 function captureState() {
@@ -135,7 +159,7 @@ function startTailing() {
       .map((p) => `${path.basename(p)}=${fs.statSync(p).size}b`)
       .join(" ") || "no logs yet";
     const cap = captureState();
-    console.log(`run-url: still running... ${logs}${cap ? ` | capture ${cap}` : ""}`);
+    console.log(`run-url: still running... ${stageState()} | ${logs}${cap ? ` | capture ${cap}` : ""}`);
   }, 30000);
 
   return () => { clearInterval(timer); clearInterval(hb); };
@@ -157,6 +181,7 @@ function runDevirt() {
     const devirt = process.env.DEVIRT_JS || path.join(__dirname, "devirt.js");
     const env = { ...process.env, DEVIRT_OUT: work };
     const stopTailing = startTailing();
+    console.log(`run-url: devirt work dir: ${work}`);
     const child = spawn(process.execPath, [devirt, obf, deob], {
       stdio: ["ignore", "inherit", "inherit"],
       env,
