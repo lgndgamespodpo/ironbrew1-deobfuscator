@@ -48,13 +48,62 @@ function logFiles(dir) {
   return out;
 }
 
+function findFiles(dir, name) {
+  const out = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) walk(p);
+      else if (e.isFile() && e.name === name) out.push(p);
+    }
+  };
+  if (fs.existsSync(dir)) walk(dir);
+  return out;
+}
+
 function collectLogs() {
   let count = 0;
   for (const p of logFiles(work)) {
     fs.copyFileSync(p, path.join(logs, path.basename(p)));
     count++;
   }
+  // Capture diagnostics live in .json/.jsonl, not *.log; keep them too so a
+  // stalled capture can be diagnosed from the uploaded artifact.
+  const extras = [["status.json", "capture-status.json"], ["dump.jsonl", "capture-dump.jsonl"], ["dump.json", "dump.json"]];
+  for (const [src, dest] of extras) {
+    for (const p of findFiles(work, src)) {
+      fs.copyFileSync(p, path.join(logs, dest));
+      count++;
+    }
+  }
   return count;
+}
+
+// The capture step writes to status.json / dump.jsonl, not to *.log, so rec.log
+// can look frozen for the whole capture. Surface those files in the heartbeat.
+function captureState() {
+  const bits = [];
+  for (const p of findFiles(work, "status.json")) {
+    try {
+      const j = JSON.parse(fs.readFileSync(p, "latin1"));
+      if (typeof j.seconds === "number") bits.push(`seconds=${j.seconds}`);
+    } catch (_) { /* file still being written */ }
+  }
+  for (const p of findFiles(work, "dump.jsonl")) {
+    const lines = fs.readFileSync(p, "latin1").split("\n").filter(Boolean);
+    let dumps = 0, stats = 0, last = "";
+    for (const ln of lines) {
+      if (ln.includes('"tag":"ibdump"')) { dumps++; }
+      else if (ln.includes('"tag":"ibstat"')) {
+        stats++;
+        const m = /"v":"(.*)"/.exec(ln);
+        if (m) last = m[1].slice(0, 70);
+      }
+    }
+    if (dumps || stats) bits.push(`ibdump=${dumps} ibstat=${stats}`);
+    if (last) bits.push(`last=${last}`);
+  }
+  return bits.join(" ");
 }
 
 // Print newly appended, complete lines from every devirt log.
@@ -82,11 +131,12 @@ function startTailing() {
   }, 5000);
 
   const hb = setInterval(() => {
-    const state = logFiles(work)
+    const logs = logFiles(work)
       .map((p) => `${path.basename(p)}=${fs.statSync(p).size}b`)
       .join(" ") || "no logs yet";
-    console.log(`run-url: still running... ${state}`);
-  }, 60000);
+    const cap = captureState();
+    console.log(`run-url: still running... ${logs}${cap ? ` | capture ${cap}` : ""}`);
+  }, 30000);
 
   return () => { clearInterval(timer); clearInterval(hb); };
 }
@@ -104,7 +154,7 @@ async function download(u) {
 
 function runDevirt() {
   return new Promise((resolve) => {
-    const devirt = path.join(__dirname, "devirt.js");
+    const devirt = process.env.DEVIRT_JS || path.join(__dirname, "devirt.js");
     const env = { ...process.env, DEVIRT_OUT: work };
     const stopTailing = startTailing();
     const child = spawn(process.execPath, [devirt, obf, deob], {

@@ -18,8 +18,9 @@ containing:
 - `logs/*.log` — all devirt logs (uploaded even if the run fails)
 
 devirt only prints at the very end, so the wrapper tails its log files to the
-workflow console and emits a heartbeat every 60 s — a quiet run is still working,
-not hung.
+workflow console and emits a heartbeat every 30 s. During the long capture step
+`rec.log` barely grows, so the heartbeat also reports `status.json` / `dump.jsonl`
+progress (`seconds=`, `ibdump=`, `ibstat=`) — a quiet run is still working, not hung.
 
 The same behavior can be triggered locally with the URL wrapper:
 
