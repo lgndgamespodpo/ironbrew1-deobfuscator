@@ -8,13 +8,18 @@ usage: node src/devirt.js <obfuscated.luau> <out.luau>
 ## GitHub Actions workflow (URL input)
 
 Use the **Deobfuscate from URL** workflow (`workflow_dispatch`). Supply `script_url`
-pointing at the obfuscated `.luau` file. The workflow downloads it, deobfuscates it
+pointing at the obfuscated `.luau` file and optionally `run_seconds` (defaults to
+1800) to cap the slow capture/names steps. The workflow downloads it, deobfuscates it
 on a Windows runner (required by the bundled `.exe` tools), and uploads an artifact
 containing:
 
 - `obfuscated.luau` — the original downloaded (still obfuscated) script
 - `deobfuscated.luau` — the deobfuscated output
 - `logs/*.log` — all devirt logs (uploaded even if the run fails)
+
+devirt only prints at the very end, so the wrapper tails its log files to the
+workflow console and emits a heartbeat every 60 s — a quiet run is still working,
+not hung.
 
 The same behavior can be triggered locally with the URL wrapper:
 

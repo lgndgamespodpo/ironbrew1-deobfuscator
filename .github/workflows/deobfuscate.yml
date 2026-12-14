@@ -8,11 +8,17 @@ on:
         description: "URL of the obfuscated script to download and deobfuscate"
         required: true
         type: string
+      run_seconds:
+        description: "Max seconds per capture/names step (lower to fail faster)"
+        required: false
+        type: number
+        default: 1800
 
 jobs:
   deobfuscate:
     # devirt.js relies on custom-luau.exe and semantic-lifter.exe (Windows binaries).
     runs-on: windows-latest
+    timeout-minutes: 90
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -26,6 +32,7 @@ jobs:
         shell: bash
         env:
           SCRIPT_URL: ${{ inputs.script_url }}
+          DEVIRT_RUN_SECONDS: ${{ inputs.run_seconds }}
         run: node devert/src/run-url.js "$SCRIPT_URL" artifacts
 
       - name: Upload artifacts

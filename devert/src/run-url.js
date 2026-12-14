@@ -7,12 +7,15 @@
  *   deobfuscated.luau  - the deobfuscated output
  *   logs/*.log         - every log file devirt produced (kept even on failure)
  *
+ * devirt.js is quiet while it works (it writes progress to log files), so we
+ * tail those logs to stdout and emit a heartbeat to keep CI runs observable.
+ *
  * usage: node src/run-url.js <url> <artifact-dir>
  */
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const { spawnSync } = require("child_process");
+const { spawn } = require("child_process");
 
 const usg = "usage: node src/run-url.js <url> <artifact-dir>";
 const [url, artifactArg] = process.argv.slice(2);
@@ -32,21 +35,60 @@ const work = fs.mkdtempSync(path.join(os.tmpdir(), "ib1-devirt-url-"));
 
 fs.mkdirSync(logs, { recursive: true });
 
-function collectLogs() {
-  if (!fs.existsSync(work)) return 0;
-  let count = 0;
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const p = path.join(dir, e.name);
+function logFiles(dir) {
+  const out = [];
+  const walk = (d) => {
+    for (const e of fs.readdirSync(d, { withFileTypes: true })) {
+      const p = path.join(d, e.name);
       if (e.isDirectory()) walk(p);
-      else if (e.isFile() && e.name.endsWith(".log")) {
-        fs.copyFileSync(p, path.join(logs, e.name));
-        count++;
-      }
+      else if (e.isFile() && e.name.endsWith(".log")) out.push(p);
     }
   };
-  walk(work);
+  if (fs.existsSync(dir)) walk(dir);
+  return out;
+}
+
+function collectLogs() {
+  let count = 0;
+  for (const p of logFiles(work)) {
+    fs.copyFileSync(p, path.join(logs, path.basename(p)));
+    count++;
+  }
   return count;
+}
+
+// Print newly appended, complete lines from every devirt log.
+function startTailing() {
+  const offsets = new Map();
+  const timer = setInterval(() => {
+    for (const p of logFiles(work)) {
+      const st = fs.statSync(p, { throwIfNoEntry: false });
+      if (!st) continue;
+      const off = offsets.get(p) || 0;
+      if (st.size <= off) continue;
+      const size = st.size - off;
+      const fd = fs.openSync(p, "r");
+      const buf = Buffer.alloc(size);
+      fs.readSync(fd, buf, 0, size, off);
+      fs.closeSync(fd);
+      const lines = buf.toString("latin1").split("\n");
+      for (const line of lines.slice(0, -1)) {
+        if (line.trim()) console.log(`[${path.basename(p)}] ${line.trimEnd()}`);
+      }
+      // latin1 => one byte per char, so this is the exact byte count consumed.
+      const consumed = lines.slice(0, -1).reduce((n, l) => n + l.length + 1, 0);
+      offsets.set(p, off + consumed);
+    }
+  }, 5000);
+
+  const hb = setInterval(() => {
+    const state = logFiles(work)
+      .map((p) => `${path.basename(p)}=${fs.statSync(p).size}b`)
+      .join(" ") || "no logs yet";
+    console.log(`run-url: still running... ${state}`);
+  }, 60000);
+
+  return () => { clearInterval(timer); clearInterval(hb); };
 }
 
 async function download(u) {
@@ -58,6 +100,21 @@ async function download(u) {
   const buf = Buffer.from(await res.arrayBuffer());
   if (!buf.length) throw new Error("downloaded file is empty (check the URL)");
   return buf;
+}
+
+function runDevirt() {
+  return new Promise((resolve) => {
+    const devirt = path.join(__dirname, "devirt.js");
+    const env = { ...process.env, DEVIRT_OUT: work };
+    const stopTailing = startTailing();
+    const child = spawn(process.execPath, [devirt, obf, deob], {
+      stdio: ["ignore", "inherit", "inherit"],
+      env,
+      windowsHide: true,
+    });
+    child.on("error", (e) => { stopTailing(); resolve({ error: e }); });
+    child.on("close", (code) => { stopTailing(); resolve({ status: code }); });
+  });
 }
 
 (async () => {
@@ -74,13 +131,8 @@ async function download(u) {
   }
 
   if (!exit) {
-    const devirt = path.join(__dirname, "devirt.js");
-    const env = { ...process.env, DEVIRT_OUT: work };
-    const res = spawnSync(process.execPath, [devirt, obf, deob], {
-      stdio: "inherit",
-      env,
-      windowsHide: true,
-    });
+    console.log("run-url: starting devirt (this can take several minutes)...");
+    const res = await runDevirt();
     if (res.error) {
       console.error(`run-url: devirt: ${res.error.message}`);
       exit = 1;

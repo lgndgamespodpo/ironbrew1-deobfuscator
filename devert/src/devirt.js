@@ -9,6 +9,8 @@ const bexe = process.env.SL_EXE || path.join(process.env.SL_DIR || path.join(__d
 const rdir = path.join(__dirname, "recorder");
 const lift = path.join(__dirname, "lift", "main.js");
 const usg = "usage: node src/devirt.js <obfuscated.luau> <out.luau>";
+// Optional cap (seconds) for the capture/names crash guards. Defaults to 1800.
+const runSeconds = Number(process.env.DEVIRT_RUN_SECONDS) || 1800;
 
 let work = "";
 
@@ -85,9 +87,9 @@ function cap(pre) {
   const cd = path.join(rt, "cap"), rd = (f) => (fs.existsSync(path.join(cd, f)) ? fs.readFileSync(path.join(cd, f), "latin1") : "");
   wipe(cd);
   fs.mkdirSync(cd);
-  const res = run("capture", clu, ["--executor", "-O1", "-g1", "--capture-values", "--capture-dir", cd, "--capture-status", path.join(cd, "status.json"), "--run-seconds", "1800", path.join(rt, "harness.luau")], "rec.log", { cwd: rt, any: true });
+  const res = run("capture", clu, ["--executor", "-O1", "-g1", "--capture-values", "--capture-dir", cd, "--capture-status", path.join(cd, "status.json"), "--run-seconds", String(runSeconds), path.join(rt, "harness.luau")], "rec.log", { cwd: rt, any: true });
   const sm = /"seconds":\s*([\d.]+)/.exec(rd("status.json")), secs = sm ? Number(sm[1]) : NaN;
-  if (secs >= 1800) fail(`${clu} ran into the 1800 s crash guard, so its dump is not used`, "rec.log");
+  if (secs >= runSeconds) fail(`${clu} ran into the ${runSeconds} s crash guard, so its dump is not used`, "rec.log");
   let v, sv;
   for (const ln of rd("dump.jsonl").split("\n")) {
     const m = /^\{"seq":\d+,"tag":"(ibdump|ibstat)","v":"(.*)"\}\s*$/.exec(ln);
@@ -130,9 +132,9 @@ if (fs.existsSync(at("natives.json"))) {
 
 function names() {
   const fd = fs.openSync(at("names.log"), "w");
-  const res = spawnSync(clu, ["--devert", "names", "--", at("emitted.luau"), at("named.luau")], { stdio: ["ignore", fd, fd], cwd: work, env: cenv, windowsHide: true, timeout: 1800 * 1000 });
+  const res = spawnSync(clu, ["--devert", "names", "--", at("emitted.luau"), at("named.luau")], { stdio: ["ignore", fd, fd], cwd: work, env: cenv, windowsHide: true, timeout: runSeconds * 1000 });
   fs.closeSync(fd);
-  if (res.error && res.error.code === "ETIMEDOUT") fail("the names step ran into the 1800 s crash guard", "names.log");
+  if (res.error && res.error.code === "ETIMEDOUT") fail(`the names step ran into the ${runSeconds} s crash guard`, "names.log");
   const m = /^names: (.*)$/m.exec(fs.readFileSync(at("names.log"), "latin1"));
   if (res.error) return res.error.message;
   if (res.status !== 0) return `exit ${res.status}`;
