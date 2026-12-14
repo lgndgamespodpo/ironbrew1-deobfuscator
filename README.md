@@ -23,6 +23,10 @@ workflow console and emits a heartbeat every 30 s. During the long capture step
 progress (`seconds=`, `ibdump=`, `ibstat=`) plus a `stage=` inferred from the files
 devirt leaves behind — a quiet run is still working, not hung.
 
+Capture depth is controlled by `DEVIRT_PROBE_CALLS` (default 50000) and
+`DEVIRT_PROBE_WORK` (default 2097152); these are passed into the harness config
+and are required for the executor to find the VM dump on complex scripts.
+
 The same behavior can be triggered locally with the URL wrapper:
 
 ```

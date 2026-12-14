@@ -13,6 +13,16 @@ on:
         required: false
         type: number
         default: 1800
+      probe_calls:
+        description: "Executor probe calls (default 50000; raise for harder scripts)"
+        required: false
+        type: number
+        default: 50000
+      probe_work:
+        description: "Executor probe work units (default 2097152)"
+        required: false
+        type: number
+        default: 2097152
 
 jobs:
   deobfuscate:
@@ -33,6 +43,8 @@ jobs:
         env:
           SCRIPT_URL: ${{ inputs.script_url }}
           DEVIRT_RUN_SECONDS: ${{ inputs.run_seconds }}
+          DEVIRT_PROBE_CALLS: ${{ inputs.probe_calls }}
+          DEVIRT_PROBE_WORK: ${{ inputs.probe_work }}
         run: node devert/src/run-url.js "$SCRIPT_URL" artifacts
 
       - name: Upload artifacts

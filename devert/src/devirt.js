@@ -11,13 +11,23 @@ const lift = path.join(__dirname, "lift", "main.js");
 const usg = "usage: node src/devirt.js <obfuscated.luau> <out.luau>";
 // Optional cap (seconds) for the capture/names crash guards. Defaults to 1800.
 const runSeconds = Number(process.env.DEVIRT_RUN_SECONDS) || 1800;
+// How deeply the executor probes for the VM dump. These must be passed in the
+// harness config; without them the capture can stay empty and never yield IBDUMP.
+function probeLimit(name, fallback) {
+  if (process.env[name] === undefined) return fallback;
+  const n = Number(process.env[name]);
+  if (!Number.isSafeInteger(n) || n < 0) fail(`${name} must be a non-negative integer`);
+  return n;
+}
+const probeCalls = probeLimit("DEVIRT_PROBE_CALLS", 50000);
+const probeWork = probeLimit("DEVIRT_PROBE_WORK", 2097152);
 
 let work = "";
 
 function fail(msg, log) {
   console.error(`devirt: ${msg}`);
   const lp = log ? path.join(work, log) : "";
-  if (lp && fs.existsSync(lp)) console.error(fs.readFileSync(lp, "utf8").trimEnd().split("\n").slice(-3).join("\n"));
+  if (lp && fs.existsSync(lp)) console.error(fs.readFileSync(lp, "utf8").trimEnd().split("\n").slice(-20).join("\n"));
   if (work) console.error(`devirt: work files in ${work}`);
   process.exit(1);
 }
@@ -82,7 +92,7 @@ const eq = "=".repeat(lv);
 const spin = ptc.includes("__SPIN") ? 24 + Math.floor(fs.statSync(obf).size / 10000) : 0;
 
 function cap(pre) {
-  const cfg = [spin && `spin = ${spin}`, `plugin_rt = "${rtxt.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r")}"`, pre && `precall = {${pre.join(", ")}}`];
+  const cfg = [spin && `spin = ${spin}`, `probe_calls = ${probeCalls}`, `probe_work = ${probeWork}`, `plugin_rt = "${rtxt.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, "\\n").replace(/\r/g, "\\r")}"`, pre && `precall = {${pre.join(", ")}}`];
   fs.writeFileSync(path.join(rt, "harness.luau"), `local __SOURCE = [${eq}[\n${ptc}]${eq}]\nlocal __CONFIG = {${cfg.filter(Boolean).join(", ")}}\n${host}`, "latin1");
   const cd = path.join(rt, "cap"), rd = (f) => (fs.existsSync(path.join(cd, f)) ? fs.readFileSync(path.join(cd, f), "latin1") : "");
   wipe(cd);

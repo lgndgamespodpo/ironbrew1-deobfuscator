@@ -108,10 +108,12 @@ function stageState() {
 function captureState() {
   const bits = [];
   for (const p of findFiles(work, "status.json")) {
+    let got = false;
     try {
       const j = JSON.parse(fs.readFileSync(p, "latin1"));
-      if (typeof j.seconds === "number") bits.push(`seconds=${j.seconds}`);
+      if (typeof j.seconds === "number") { bits.push(`seconds=${j.seconds}`); got = true; }
     } catch (_) { /* file still being written */ }
+    if (!got) bits.push("status=pending");
   }
   for (const p of findFiles(work, "dump.jsonl")) {
     const lines = fs.readFileSync(p, "latin1").split("\n").filter(Boolean);
@@ -124,7 +126,7 @@ function captureState() {
         if (m) last = m[1].slice(0, 70);
       }
     }
-    if (dumps || stats) bits.push(`ibdump=${dumps} ibstat=${stats}`);
+    bits.push(`ibdump=${dumps} ibstat=${stats}`);
     if (last) bits.push(`last=${last}`);
   }
   return bits.join(" ");
@@ -132,6 +134,7 @@ function captureState() {
 
 // Print newly appended, complete lines from every devirt log.
 function startTailing() {
+  console.log("run-url: progress -> stage=init");
   const offsets = new Map();
   const timer = setInterval(() => {
     for (const p of logFiles(work)) {
@@ -154,6 +157,18 @@ function startTailing() {
     }
   }, 5000);
 
+  // Print stage changes as soon as they happen (not just on the 30 s tick).
+  let lastProgress = "";
+  const watch = setInterval(() => {
+    const cap = captureState();
+    const m = /ibdump=(\d+)/.exec(cap);
+    const now = `${stageState()}${m ? ` ibdump=${m[1]}` : ""}`;
+    if (now !== lastProgress) {
+      lastProgress = now;
+      console.log(`run-url: progress -> ${now}`);
+    }
+  }, 5000);
+
   const hb = setInterval(() => {
     const logs = logFiles(work)
       .map((p) => `${path.basename(p)}=${fs.statSync(p).size}b`)
@@ -162,7 +177,7 @@ function startTailing() {
     console.log(`run-url: still running... ${stageState()} | ${logs}${cap ? ` | capture ${cap}` : ""}`);
   }, 30000);
 
-  return () => { clearInterval(timer); clearInterval(hb); };
+  return () => { clearInterval(timer); clearInterval(watch); clearInterval(hb); };
 }
 
 async function download(u) {
